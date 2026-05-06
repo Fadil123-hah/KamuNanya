@@ -1,0 +1,29 @@
+{
+  "name": "dilzx-md-system",
+  "version": "1.5.0",
+  "description": "Full System Userbot DilzxMd with Pterodactyl API, Group Security, and JSON Database",
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js"
+  },
+  "keywords": [
+    "userbot",
+    "telegram",
+    "pterodactyl",
+    "bot-management"
+  ],
+  "author": "Dilzx",
+  "license": "ISC",
+  "dependencies": {
+    "node-telegram-bot-api": "^0.63.0",
+    "telegram": "^2.22.2",
+    "input": "^1.0.1",
+    "axios": "^1.6.0",
+    "form-data": "^4.0.0",
+    "canvas": "^3.1.0",
+    "archiver": "^6.0.1"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}
