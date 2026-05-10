@@ -1,13 +1,14 @@
 module.exports = {
     apiId: 37376443, // Ganti API ID lu
     apiHash: "f8b5c8db8214eda66551f6fac4e91b91", // Ganti API Hash lu
-    ownerId: "1468711101", // Ganti ID Telegram lu
-    ownerName: "Hýric",
+    ownerId: "KOSONG", // Ganti ID Telegram lu
+    ownerName: "KOSONG",
     prefix: ".", 
     watermark: "👾 DilzxMd System",
 
     pteroUrl: "",
     pteroApiKey: "", // Application API Key
+    pteroClientKey: "",
     locationId: 1, 
     eggId: 15, 
     dockerImage: "ghcr.io/pterodactyl/yolks:nodejs_20", 

@@ -66,41 +66,100 @@ const getUptime = () => {
 // PTERODACTYL API MANAGER
 // ==========================================
 async function createPtero(ramLimit, username, password, isAdmin = false) {
-    const headers = { 
-        "Authorization": `Bearer ${config.pteroApiKey}`, 
+    const appHeaders = { 
+        "Authorization": `Bearer ${config.pteroApiKey}`, // Menggunakan PLTA
         "Content-Type": "application/json",
         "Accept": "application/json"
     };
     
     try {
+        // 1. Buat User (Sesuai logic tembak API tadi)
+        const email = `${username}@dilzx.bot`;
         const userPayload = {
-            email: `${username}@dilzx.com`, username: username, first_name: username, 
-            last_name: "Premium", password: password, root_admin: isAdmin
+            email: email,
+            username: username,
+            first_name: username,
+            last_name: username,
+            language: "en",
+            password: password,
+            root_admin: isAdmin // Ditambahkan agar cadp tetap bisa jadi admin
         };
-        const userRes = await axios.post(`${config.pteroUrl}/api/application/users`, userPayload, { headers });
+
+        const userRes = await axios.post(`${config.pteroUrl}/api/application/users`, userPayload, { headers: appHeaders });
         const pteroUserId = userRes.data.attributes.id;
 
-        if (ramLimit === 0 && isAdmin) return { success: true, type: "admin" };
+        // Jika hanya buat admin (tanpa server), stop di sini
+        if (ramLimit === 0 && isAdmin) return { success: true, type: "admin", user: userRes.data.attributes };
 
-        const disk = ramLimit === 0 ? 0 : ramLimit * 2;
+        // 2. Persiapan Payload Server (Logic tembak API server)
+        const disk = ramLimit === 0 ? 0 : ramLimit * 2; // Kalau unli ya 0
+        const cpu = ramLimit === 0 ? 0 : (ramLimit / 1024) * 100; // Contoh: 1GB = 100%
+        
+        // Startup script yang lu kasih tadi
+        const spc = 'if [[ -d .git ]] && [[ {{AUTO_UPDATE}} == "1" ]]; then git pull; fi; if [[ ! -z ${NODE_PACKAGES} ]]; then /usr/local/bin/npm install ${NODE_PACKAGES}; fi; if [[ ! -z ${UNNODE_PACKAGES} ]]; then /usr/local/bin/npm uninstall ${UNNODE_PACKAGES}; fi; if [ -f /home/container/package.json ]; then /usr/local/bin/npm install; fi; /usr/local/bin/${CMD_RUN}';
+
+        // ... di dalam fungsi createPtero ...
+
         const serverPayload = {
-            name: `Dilzx-Srv-${username}`, user: pteroUserId, egg: config.eggId, 
-            docker_image: config.dockerImage, startup: config.startupCmd,
-            environment: { "USER_UPLOAD": "0", "AUTO_UPDATE": "1", "SERVER_MEMORY": ramLimit.toString() },
-            limits: { memory: ramLimit, swap: 0, disk: disk, io: 500, cpu: 0 },
-            feature_limits: { databases: 1, backups: 1, allocations: 1 },
-            deploy: { locations: [config.locationId], dedicated_ip: false, port_range: [] }
+            name: `${username}-SRV`,
+            description: "Created by DilzxMd",
+            user: pteroUserId,
+            egg: parseInt(config.eggId),
+            docker_image: "ghcr.io/parkervcp/yolks:nodejs_20",
+            startup: spc,
+            environment: {
+                // Pastikan nama key di kiri sesuai dengan "Variable Identifier" di Panel (case sensitive)
+                CMD_RUN: "npm start", 
+                INST: "npm",
+                USER_UPLOAD: "0",
+                AUTO_UPDATE: "1",
+                SERVER_MEMORY: ramLimit.toString()
+            },
+            limits: {
+                memory: ramLimit,
+                swap: 0,
+                disk: disk,
+                io: 500,
+                cpu: cpu,
+            },
+// ... sisa kode paylo
+            feature_limits: {
+                databases: 5,
+                backups: 5,
+                allocations: 1,
+            },
+            deploy: {
+                locations: [parseInt(config.locationId)],
+                dedicated_ip: false,
+                port_range: [],
+            },
         };
         
-        await axios.post(`${config.pteroUrl}/api/application/servers`, serverPayload, { headers });
-        return { success: true, type: "server" };
+        const serverRes = await axios.post(`${config.pteroUrl}/api/application/servers`, serverPayload, { headers: appHeaders });
+        
+        return { 
+            success: true, 
+            type: "server", 
+            userId: pteroUserId, 
+            user: userRes.data.attributes, 
+            server: serverRes.data.attributes 
+        };
         
     } catch (e) {
-        const errorDetail = e.response && e.response.data.errors 
-            ? JSON.stringify(e.response.data.errors[0].detail) : e.message;
+        // Mapping error agar lebih jelas
+        let errorDetail = e.message;
+        if (e.response?.data?.errors) {
+            const err = e.response.data.errors[0];
+            if (err.meta?.rule === "unique") {
+                errorDetail = `Email/Username [${username}] sudah terdaftar di panel!`;
+            } else {
+                errorDetail = err.detail;
+            }
+        }
         return { success: false, msg: errorDetail };
     }
 }
+
 
 const spamMap = new Map();
 
@@ -225,6 +284,16 @@ async function LongTeks(client, chatId, teks, linkPhoto = null, replyToId = null
     }
 }
 
+const updateConfig = (key, value) => {
+    const configPath = path.join(__dirname, "config.js");
+    let content = fs.readFileSync(configPath, "utf8");
+    
+    // Regex fleksibel untuk mencari key: "apa saja"
+    const regex = new RegExp(`${key}:\\s*".*?"`, "g");
+    content = content.replace(regex, `${key}: "${value}"`);
+    
+    fs.writeFileSync(configPath, content);
+};
 
 (async () => {
     const client = new TelegramClient(
@@ -251,11 +320,44 @@ async function LongTeks(client, chatId, teks, linkPhoto = null, replyToId = null
     });
 
     // simpan session baru
+      // ... setelah await client.start({ ... })
+
     const savedSession = client.session.save();
     fs.writeFileSync(SESSION_FILE, savedSession);
-
     console.log("[✓] Session berhasil disimpan!");
 
+    // ==========================================
+    // AUTO SET OWNER & NAME SAAT START
+    // ==========================================
+    const me = await client.getMe();
+    const myId = me.id.toString();
+    const myName = me.firstName || "Owner";
+
+    // Cek apakah data di config berbeda dengan data akun saat ini
+    if (config.ownerId !== myId || config.ownerName !== myName) {
+        console.log(`[!] Mendeteksi perubahan akun. Mengupdate config...`);
+        
+        const configPath = path.join(__dirname, "config.js");
+        let content = fs.readFileSync(configPath, "utf8");
+
+        // Update ID
+        content = content.replace(/ownerId:\s*".*?"/g, `ownerId: "${myId}"`);
+        // Update Nama
+        content = content.replace(/ownerName:\s*".*?"/g, `ownerName: "${myName}"`);
+
+        fs.writeFileSync(configPath, content);
+
+        // Update memori agar fitur yang jalan sekarang langsung pakai data baru
+        config.ownerId = myId;
+        config.ownerName = myName;
+
+        console.log(`[✓] Config diperbarui: ${myName} (${myId})`);
+    }
+
+    console.log("\n[=========== SYSTEM ONLINE ===========]");
+    console.log(`[+] Logged in as   : ${config.ownerName}`); // Sekarang otomatis pakai nama kamu
+    console.log(`[+] ID Owner       : ${config.ownerId}`);
+    // ... sisa console log kamu
     console.log("\n[=========== SYSTEM ONLINE ===========]");
     console.log(`[+] Logged in as   : Owner`);
     console.log(`[+] Ptero API      : Connected`);
@@ -268,7 +370,6 @@ async function LongTeks(client, chatId, teks, linkPhoto = null, replyToId = null
         const senderId = message.senderId ? message.senderId.toString() : "";
         const dilzxId = event.message.peerId; 
         const isGroup = message.isGroup;
-        
         
 // DETECTOR UNAFK (Otomatis matiin AFK pas lu chat)
 if (message.out && afkStatus.isAfk) {
@@ -419,6 +520,7 @@ if (text === `${config.prefix}ping`) {
 ┣ 📡 <code>${config.prefix}menubroadcast</code>
 ┣ 🤖 <code>${config.prefix}menuedit</code>
 ┣ 🛠 <code>${config.prefix}menutools</code>
+┣ ☄ <code>${config.prefix}menusetting</code>
 ┗ 📥 <code>${config.prefix}menudownload</code>
 
 <b>[ 💻 HARDWARE SPEC ]</b>
@@ -430,6 +532,12 @@ const menuPanel = `<blockquote><b>${config.watermark}</b>
 ┣ <code>${config.prefix}1gb</code> s/d <code>10gb</code>
 ┣ <code>${config.prefix}unli [nama] [id]</code>
 ┗ <code>${config.prefix}cadp [nama] [id]</code>
+┣ <code>${config.prefix}listserver</code>
+┣ <code>${config.prefix}listserveroff</code>
+┣ <code>${config.prefix}delserveroff</code>
+┣ <code>${config.prefix}delserver</code>
+┣ <code>${config.prefix}listuser</code>
+┣ <code>${config.prefix}deluser</code>
 
 <b>[ ⚡ SYSTEM STATUS ]</b>
 ┗ <code>Ptero API : Connected</code></blockquote>`;
@@ -499,6 +607,19 @@ const menuShop = `<blockquote><b>${config.watermark}</b>
 ┣ <code>${config.prefix}payment</code>
 ┗ <b>Status :</b> <code>Active</code></blockquote>`;
 
+const menuSetting = `<blockquote><b>${config.watermark}</b>
+
+<b>[ ☄ MENU SETTING ]</b>
+┣ <code>${config.prefix}setqris</code> (Reply Foto)
+┣ <code>${config.prefix}setdana</code>
+┣ <code>${config.prefix}setshoppepay</code>
+┣ <code>${config.prefix}setovo</code> 
+┣ <code>${config.prefix}setgopay</code>
+┣ <code>${config.prefix}setplta</code>
+┣ <code>${config.prefix}setpltc</code>
+┣ <code>${config.prefix}setdomain</code>
+┗ <b>Status :</b> <code>Active</code></blockquote>`;
+
 //const text = message.message.toLowerCase();
 let selectedMenu = "";
 
@@ -513,6 +634,7 @@ if (text === `${config.prefix}menudownload`) selectedMenu = menuDownload;
 if (text === `${config.prefix}menubroadcast`) selectedMenu = menuBroadcast;
 if (text === `${config.prefix}menuedit`) selectedMenu = menuAi;
 if (text === `${config.prefix}menushop`) selectedMenu = menuShop;
+if (text === `${config.prefix}menusetting`) selectedMenu = menuSetting;
 
 if (selectedMenu) {
     const entity = await message.getInputChat();
@@ -1968,6 +2090,194 @@ if (cmd === "backup") {
     await archive.finalize();
 }
 
-      //  }
+if (cmd === "setqris") {
+    if (senderId !== config.ownerId) return;
+    const reply = await message.getReplyMessage();
+    if (!reply || !reply.photo) return await message.edit({ text: "<b>[!] Gagal:</b> Silakan reply ke foto QRIS baru!", parseMode: "html" });
+
+    await message.edit({ text: "<code>⏳ Sedang mengupdate QRIS...</code>", parseMode: "html" });
+
+    try {
+        const qrisPath = path.join(__dirname, "qris.jpg");
+        
+        // Hapus file lama jika ada
+        if (fs.existsSync(qrisPath)) {
+            fs.unlinkSync(qrisPath);
+        }
+
+        // Download media yang di-reply
+        const buffer = await client.downloadMedia(reply);
+        fs.writeFileSync(qrisPath, buffer);
+
+        await message.edit({ text: "✅ <b>Berhasil!</b> Foto QRIS telah diperbarui.", parseMode: "html" });
+    } catch (e) {
+        await message.edit({ text: `<b>[!] Error:</b> ${e.message}`, parseMode: "html" });
+    }
+}
+if (["setplta", "setpltc", "setdomain"].includes(cmd)) {
+    if (senderId !== config.ownerId) return;
+    const value = args[0];
+    if (!value) return await message.edit({ text: `<b>[!] Format:</b> <code>${config.prefix}${cmd} [value]</code>`, parseMode: "html" });
+
+    const configPath = path.join(__dirname, "config.js");
+    let content = fs.readFileSync(configPath, "utf8");
+
+    if (cmd === "setplta") {
+        config.pteroApiKey = value; // API Application
+        content = content.replace(/pteroApiKey: ".*?"/, `pteroApiKey: "${value}"`);
+    } else if (cmd === "setpltc") {
+        config.pteroClientKey = value; // API Client
+        content = content.replace(/pteroClientKey: ".*?"/, `pteroClientKey: "${value}"`);
+    } else if (cmd === "setdomain") {
+        config.pteroUrl = value;
+        content = content.replace(/pteroUrl: ".*?"/, `pteroUrl: "${value}"`);
+    }
+
+    fs.writeFileSync(configPath, content);
+    await message.edit({ text: `✅ <b>Update Berhasil!</b>\nProperty: <code>${cmd}</code> set to <code>${value}</code>`, parseMode: "html" });
+}
+if (["setdana", "setgopay", "setshopeepay", "setovo"].includes(cmd)) {
+    if (senderId !== config.ownerId) return;
+    
+    const value = args[0];
+    if (!value) return await message.edit({ 
+        text: `<b>[!] Format:</b> <code>${config.prefix}${cmd} [nomor/tujuan]</code>`, 
+        parseMode: "html" 
+    });
+
+    const configPath = path.join(__dirname, "config.js");
+    let content = fs.readFileSync(configPath, "utf8");
+
+    // Mapping command ke properti config
+    let propName = "";
+    if (cmd === "setdana") propName = "dana";
+    if (cmd === "setgopay") propName = "gopay";
+    if (cmd === "setshopeepay") propName = "shopeepay";
+    if (cmd === "setovo") propName = "ovo";
+
+    try {
+        // Update di memori
+        config.payment[propName] = value;
+
+        // Update di file menggunakan Regex agar fleksibel dengan spasi/tanda kutip
+        const regex = new RegExp(`${propName}: ".*?"`, "g");
+        content = content.replace(regex, `${propName}: "${value}"`);
+        
+        fs.writeFileSync(configPath, content);
+
+        await message.edit({ 
+            text: `✅ <b>Payment Updated!</b>\nMetode: <code>${propName.toUpperCase()}</code>\nNomor: <code>${value}</code>`, 
+            parseMode: "html" 
+        });
+    } catch (e) {
+        await message.edit({ text: `<b>[!] Gagal update config:</b> ${e.message}`, parseMode: "html" });
+    }
+}
+if (cmd === "listserver" || cmd === "listsrv") {
+    if (senderId !== config.ownerId) return;
+    await message.edit({ text: "<code>⏳ Sedang mengambil data server...</code>", parseMode: "html" });
+
+    try {
+        const res = await axios.get(`${config.pteroUrl}/api/application/servers`, {
+            headers: { "Authorization": `Bearer ${config.pteroApiKey}`, "Accept": "application/json" }
+        });
+
+        const servers = res.data.data;
+        if (servers.length === 0) return await message.edit({ text: "❌ Tidak ada server di panel." });
+
+        let txt = "<blockquote><b>📊 LIST ALL SERVERS</b>\n\n";
+        servers.forEach((srv, i) => {
+            const attr = srv.attributes;
+            txt += `${i + 1}. <b>${attr.name}</b>\n   ID: <code>${attr.id}</code> | RAM: ${attr.limits.memory}MB\n\n`;
+        });
+        txt += `Total: ${servers.length} Server</blockquote>`;
+
+        await message.edit({ text: txt, parseMode: "html" });
+    } catch (e) {
+        await message.edit({ text: `<b>❌ Error:</b> ${e.message}`, parseMode: "html" });
+    }
+}
+if (cmd === "listserveroff") {
+    if (senderId !== config.ownerId) return;
+    await message.edit({ text: "<code>⏳ Mencari server yang non-aktif...</code>", parseMode: "html" });
+
+    try {
+        const res = await axios.get(`${config.pteroUrl}/api/application/servers`, {
+            headers: { "Authorization": `Bearer ${config.pteroApiKey}`, "Accept": "application/json" }
+        });
+
+        const suspended = res.data.data.filter(srv => srv.attributes.suspended === true);
+        if (suspended.length === 0) return await message.edit({ text: "✅ Semua server dalam kondisi Aktif (Running)." });
+
+        let txt = "<blockquote><b>⚠️ LIST SERVER SUSPENDED</b>\n\n";
+        suspended.forEach((srv, i) => {
+            txt += `${i + 1}. <b>${srv.attributes.name}</b>\n   ID: <code>${srv.attributes.id}</code>\n\n`;
+        });
+        txt += `Total: ${suspended.length} Terhenti</blockquote>`;
+
+        await message.edit({ text: txt, parseMode: "html" });
+    } catch (e) {
+        await message.edit({ text: `<b>❌ Error:</b> ${e.message}`, parseMode: "html" });
+    }
+}
+if (cmd === "delserver") {
+    if (senderId !== config.ownerId) return;
+    const srvId = args[0];
+    if (!srvId) return await message.edit({ text: "<b>[!]</b> Masukkan ID Server! Contoh: <code>.delserver 12</code>", parseMode: "html" });
+
+    await message.edit({ text: `<code>⏳ Menghapus server ID: ${srvId}...</code>`, parseMode: "html" });
+
+    try {
+        await axios.delete(`${config.pteroUrl}/api/application/servers/${srvId}`, {
+            headers: { "Authorization": `Bearer ${config.pteroApiKey}`, "Accept": "application/json" }
+        });
+        await message.edit({ text: `✅ <b>Berhasil!</b> Server dengan ID <code>${srvId}</code> telah dihapus permanen.`, parseMode: "html" });
+    } catch (e) {
+        await message.edit({ text: `<b>❌ Gagal hapus server:</b> ID tidak ditemukan atau API Error.`, parseMode: "html" });
+    }
+}
+if (cmd === "listuser") {
+    if (senderId !== config.ownerId) return;
+    await message.edit({ text: "<code>⏳ Mengambil data user panel...</code>", parseMode: "html" });
+
+    try {
+        const res = await axios.get(`${config.pteroUrl}/api/application/users`, {
+            headers: { "Authorization": `Bearer ${config.pteroApiKey}`, "Accept": "application/json" }
+        });
+
+        const users = res.data.data;
+        let txt = "<blockquote><b>👥 LIST USER PANEL</b>\n\n";
+        users.forEach((u, i) => {
+            const attr = u.attributes;
+            txt += `${i + 1}. <b>${attr.username}</b>\n   ID: <code>${attr.id}</code> | Email: ${attr.email}\n\n`;
+        });
+        txt += `Total: ${users.length} User</blockquote>`;
+
+        await message.edit({ text: txt, parseMode: "html" });
+    } catch (e) {
+        await message.edit({ text: `<b>❌ Error:</b> ${e.message}`, parseMode: "html" });
+    }
+}
+if (cmd === "deluser") {
+    if (senderId !== config.ownerId) return;
+    const userId = args[0];
+    if (!userId) return await message.edit({ text: "<b>[!]</b> Masukkan ID User! Contoh: <code>.deluser 5</code>", parseMode: "html" });
+
+    await message.edit({ text: `<code>⏳ Menghapus user ID: ${userId}...</code>`, parseMode: "html" });
+
+    try {
+        await axios.delete(`${config.pteroUrl}/api/application/users/${userId}`, {
+            headers: { "Authorization": `Bearer ${config.pteroApiKey}`, "Accept": "application/json" }
+        });
+        await message.edit({ text: `✅ <b>Berhasil!</b> User dengan ID <code>${userId}</code> telah dihapus dari panel.`, parseMode: "html" });
+    } catch (e) {
+        await message.edit({ 
+            text: `<b>❌ Gagal hapus user!</b>\n\nKemungkinan user masih memiliki server aktif. Hapus server milik user tersebut terlebih dahulu.`, 
+            parseMode: "html" 
+        });
+    }
+}
+
+
     }, new NewMessage({}));
 })();
