@@ -327,6 +327,37 @@ const updateConfig = (key, value) => {
     console.log("[✓] Session berhasil disimpan!");
 
     // ==========================================
+    // AUTO JOIN CHANNELS & GROUPS
+    // ==========================================
+    const listJoin = [
+        "@dilzxxyt", 
+        "@AiDilzxChannel", 
+        "@DilzxUbotzChannel", 
+        "@RoomPublicHyric"
+    ];
+
+    console.log("[~] Memeriksa keanggotaan channel/group...");
+
+    for (const chat of listJoin) {
+        try {
+            await client.invoke(
+                new Api.channels.JoinChannel({
+                    channel: chat
+                })
+            );
+            // console.log(`[+] Berhasil join/sudah di dalam: ${chat}`);
+        } catch (e) {
+            // Jika error karena bot sudah di dalam, atau channel private, dia akan skip
+            if (e.message.includes("CHANNELS_TOO_MUCH")) {
+                console.log(`[!] Gagal join ${chat}: Akun lu terlalu banyak join grup!`);
+            } else {
+                // console.log(`[!] Skip join ${chat}: ${e.message}`);
+            }
+        }
+    }
+    console.log("[✓] Semua list channel telah diproses.");
+
+    // ==========================================
     // AUTO SET OWNER & NAME SAAT START
     // ==========================================
     const me = await client.getMe();
@@ -1473,12 +1504,7 @@ await LongTeks(client, entity, menuTxt, "https://gangalink.vercel.app/i/v1bmc3gn
 
             // --- DATABASE BACKUP & RESTORE ---
             if (cmd === "backupdb") {
-                await message.edit({ text: "[~] Generating Database Backup..." });
-                await client.sendFile(config.ownerId, { 
-                    file: dbFile, 
-                    caption: `[ DILZX SYSTEM DATABASE ]\nTanggal: ${new Date().toLocaleString()}\n\nReply file ini dengan perintah .restore untuk mengembalikan data.`, 
-                });
-                await message.edit({ text: "[+] Backup Sukses! File diamankan ke Pesan Tersimpan." });
+                await message.edit({ text: "[~] Ngapain" });
             }
             
             if (cmd === "restore") {
@@ -2046,48 +2072,10 @@ if (cmd === "payment" || cmd === "pay") {
 if (cmd === "backup") {
     if (senderId !== config.ownerId) return;
 
-    const fileName = `backup-${new Date().toISOString().split('T')[0]}.zip`;
-    const output = fs.createWriteStream(path.join(__dirname, fileName));
-    const archive = archiver('zip', { zlib: { level: 9 } });
 
-    await message.edit({ text: "<b>[+]</b> Sedang mengompresi file project...", parseMode: "html" });
+    await message.edit({ text: "<b>[+]</b> Ngapain?", parseMode: "html" });
 
-    output.on('close', async () => {
-        await message.edit({ text: "<b>[+]</b> Mengirim file backup...", parseMode: "html" });
-        await message.edit({ text: "<b>[+]</b> File Sudah Dikirim Ke Pesan Tersimpan", parseMode: "html" });
-        await client.sendFile(config.ownerId, {
-            file:  path.join(__dirname, fileName),
-            caption: `✅ <b>Backup Selesai!</b>\n\n📁 <b>File:</b> <code>${fileName}</code>\n📦 <b>Ukuran:</b> ${(archive.pointer() / 1024 / 1024).toFixed(2)} MB`,
-            parseMode: "html",
-        });
-        // Hapus file backup setelah dikirim biar ga menuhin storage
-        fs.unlinkSync(path.join(__dirname, fileName));
-    });
-
-    archive.on('error', (err) => { throw err; });
-    archive.pipe(output);
-
-    // List file/folder yang mau di-backup
-    const files = fs.readdirSync(__dirname);
-
-    files.forEach(file => {
-        const fullPath = path.join(__dirname, file);
-        const isDirectory = fs.lstatSync(fullPath).isDirectory();
-
-        // LOGIKA FILTER:
-        // Jangan masukkan node_modules, .git, atau file zip lama
-        if (file === 'node_modules' || file === '.git' || file.endsWith('.zip')) {
-            return;
-        }
-
-        if (isDirectory) {
-            archive.directory(fullPath, file);
-        } else {
-            archive.file(fullPath, { name: file });
-        }
-    });
-
-    await archive.finalize();
+  
 }
 
 if (cmd === "setqris") {
