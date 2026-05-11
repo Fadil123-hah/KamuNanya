@@ -44,6 +44,21 @@ const initGroup = (chatId) => {
     }
 };
 
+const userDbFile = path.join(__dirname, 'users.json');
+const getDb = () => fs.existsSync(userDbFile) ? JSON.parse(fs.readFileSync(userDbFile, 'utf8')) : {};
+const saveDb = (data) => fs.writeFileSync(userDbFile, JSON.stringify(data, null, 2));
+
+// Penentuan Level Hirarki
+const getLevel = (id) => {
+    if (id === config.ownerId) return 4; // Owner Utama
+    const db = getDb();
+    const role = db[id]?.role || "user";
+    if (role === "pt") return 3;
+    if (role === "premium") return 2;
+    if (role === "ress") return 1;
+    return 0;
+};
+
 // ==========================================
 // UTILITY FUNCTIONS
 // ==========================================
@@ -1321,12 +1336,68 @@ await LongTeks(client, entity, menuTxt, "https://gangalink.vercel.app/i/v1bmc3gn
             }
 
             // --- CREATE PANEL ---
-            const gbMatch = cmd.match(/^([1-9]|10)gb$/);
-            if (gbMatch || cmd === "unli" || cmd === "cadp") {
-                const name = args[0];
-                const targetId = args[1];
-                
-                if (!name || !targetId) return await message.edit({ text: `[!] FORMAT INVALID\nGunakan: ${config.prefix}${cmd} [username] [id_pembeli]` });
+if (cmd === "addgb") {
+    if (senderId !== config.ownerId) return;
+    forceJoinGb.status = true;
+    forceJoinGb.chatId = message.chatId.toString();
+    
+    await message.edit({ 
+        text: `<blockquote><b>FORCE JOIN AKTIF</b>\n\nID Grup ini berhasil didaftarkan sebagai syarat pembuatan panel.\n<b>Status:</b> Semua member wajib join ke sini.</blockquote>`, 
+        parseMode: "html" 
+    });
+}
+
+if (cmd === "delgb") {
+    if (senderId !== config.ownerId) return;
+    forceJoinGb.status = false;
+    forceJoinGb.chatId = null;
+    await message.edit({ 
+        text: "<blockquote><b>FORCE JOIN MATI</b>\n\nSyarat wajib join grup telah dihapus.</blockquote>", 
+        parseMode: "html" 
+    });
+}
+
+const gbMatch = cmd.match(/^([1-9]|10)gb$/);
+if (gbMatch || cmd === "unli" || cmd === "cadp") {
+    const myLevel = getLevel(senderId);
+    const isCadp = cmd === "cadp";
+
+    // --- CEK ROLE ---
+    if (isCadp && myLevel < 2) {
+        return await message.edit({ 
+            text: "<b>AKSES DITOLAK:</b> Fitur <code>cadp</code> minimal rank <b>PREMIUM</b>.", 
+            parseMode: "html" 
+        });
+    }
+    if (!isCadp && myLevel < 1) {
+        return await message.edit({ 
+            text: "<b>AKSES DITOLAK:</b> Lu minimal harus rank <b>RESELLER</b> untuk buat panel.", 
+            parseMode: "html" 
+        });
+    }
+
+    // --- CEK FORCE JOIN ---
+    if (forceJoinGb.status && senderId !== config.ownerId) {
+        try {
+            await client.getPermissions(forceJoinGb.chatId, senderId);
+        } catch (e) {
+            return await message.edit({ 
+                text: `<blockquote><b>AKSES DITOLAK</b>\n\nMaaf, lu belum terdaftar sebagai member di grup official kami. Silakan hubungi admin untuk verifikasi.</blockquote>`, 
+                parseMode: "html" 
+            });
+        }
+    }
+
+    const name = args[0];
+    const targetId = args[1];
+    
+    if (!name || !targetId) {
+        return await message.edit({ 
+            text: `<b>[!] FORMAT INVALID</b>\nGunakan: <code>${config.prefix}${cmd} [username] [id_pembeli]</code>`, 
+            parseMode: "html" 
+        });
+    }
+
 
                 await message.edit({ text: `[~] System Executing: Creating ${cmd.toUpperCase()} Server for ${name}...` });
                 
@@ -1340,30 +1411,36 @@ await LongTeks(client, entity, menuTxt, "https://gangalink.vercel.app/i/v1bmc3gn
                     return await message.edit({ text: `[!] API FATAL ERROR:\n${ptero.msg}` });
                 }
 
-                const resMsg = `
-┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-┃ [ SERVER PANEL CREATED ]
-┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-  [ DETAIL CREDENTIAL ]
-  ┣ Username : <code>${name}</code>
-  ┣ Password : <code>${pass}</code>
-  ┗ URL Login : <a href="${config.pteroUrl}">${new URL(config.pteroUrl).hostname}</a>
+                const resMsg = `<b>SERVER PANEL BERHASIL DIBUAT</b>
+    
+<b>AKSES LOGIN</b>
+<b>Username :</b> <code>${name}</code>
+<b>Password :</b> <code>${pass}</code>
+<b>Link Login :</b> <a href="${config.pteroUrl}">${new URL(config.pteroUrl).hostname}</a>
 
-  [ SPECIFICATION ]
-  ┣ Plan   : <code>${cmd.toUpperCase()}</code>
-  ┣ Status : Online & Active
-  ┗ Type   : ${isAdmin ? "Root Administrator" : "Premium User"}
+<b>INFORMASI LAYANAN</b>
+<b>Plan :</b> <code>${cmd.toUpperCase()}</code>
+<b>Status :</b> <code>Online & Active</code>
+<b>Type :</b> <code>${isAdmin ? "Root Administrator" : "Premium User"}</code>
 
-<blockquote>[ SYSTEM WARNING & TOS ]
+<b>PERATURAN PENGGUNAAN</b>
 1. Dilarang keras menggunakan script DDoS / Phising.
 2. Dilarang melakukan aktifitas Crypto Mining.
 3. Over-usage CPU terus menerus akan tersuspend otomatis.
-* Melanggar aturan = Banned permanen tanpa Refund.</blockquote>`;
+<b>Catatan:</b> Melanggar aturan akan berakibat <b>Banned Permanen</b> tanpa pengembalian dana.`;
+
 
                 await message.edit({ text: `[+] Eksekusi Sukses. Mengirim data kredensial ke ID ${targetId}...` });
                 
                 try {
-                    await client.sendMessage(targetId, { message: resMsg, parseMode: "html", linkPreview: false });
+                    await client.sendFile(targetId, {
+    file: "ori.jpg",
+    caption: resMsg,
+    parseMode: "html",
+    forceDocument: false,
+    linkPreview: false
+});
+
                 } catch (e) {
                     await client.sendMessage(message.chatId, { message: "[-] Gagal mengirim ke target. Teruskan data ini manual:\n" + resMsg, parseMode: "html", linkPreview: false });
                 }
@@ -1665,77 +1742,41 @@ await client.sendFile(message.peerId, {
     }
 }
 // --- BACA DATABASE ROLE MANAGER (users.json) ---
-const userDbFile = path.join(__dirname, 'users.json');
-const getUserData = () => {
-    if (fs.existsSync(userDbFile)) return JSON.parse(fs.readFileSync(userDbFile, 'utf8'));
-    return {};
-};
-const saveUserData = (data) => fs.writeFileSync(userDbFile, JSON.stringify(data, null, 2));
+if (["addpt", "addprem", "address", "delrole"].includes(cmd)) {
+    const myLevel = getLevel(senderId);
+    let targetId = args[0];
+    const reply = await message.getReplyMessage();
+    if (reply) targetId = reply.senderId.toString();
 
-// --- COMMAND ROLE MANAGEMENT ---
-if (["addpt", "addown", "address", "addprem", "delrole"].includes(cmd)) {
-    const targetId = args[0];
-    const durationArg = args[1]; // Khusus addprem: contoh "7d" atau "1m"
-    
-    if (!targetId) return await message.edit({ text: `❌ Format salah!\nContoh: ${config.prefix}${cmd} [ID_TARGET]` });
+    if (!targetId) return await message.edit({ text: "<b>[!]</b> Reply orangnya atau masukkan ID!" });
 
-    const usersDb = getUserData();
-    // Cek role eksekutor (apakah dia ada di database, jika owner config langsung auto PT)
-    const myRole = (senderId === config.ownerId) ? "pt" : (usersDb[senderId]?.role || "user");
-    
-    // Aturan Hirarki
-    const hierarchy = { 'pt': 4, 'own': 3, 'ress': 2, 'premium': 1, 'user': 0 };
-    const myLevel = hierarchy[myRole] || 0;
+    const db = getDb();
 
-    if (myLevel < 2) return await message.edit({ text: "❌ Lu nggak punya akses (Minimal Reseller)." });
-
-    if (!usersDb[targetId]) usersDb[targetId] = { role: "user", ubotCount: 0, ptero: { url: "", key: "" } };
-
+    // LOGIKA PEMBATAS HIRARKI
     if (cmd === "addpt") {
-        if (myLevel < 4) return await message.edit({ text: "❌ Cuma Partner yang bisa eksekusi ini." });
-        usersDb[targetId].role = "pt";
-    }
-    else if (cmd === "addown") {
-        if (myLevel < 4) return await message.edit({ text: "❌ Cuma Partner yang bisa eksekusi ini." });
-        usersDb[targetId].role = "own";
-    }
-    else if (cmd === "address") {
-        if (myLevel < 3) return await message.edit({ text: "❌ Minimal Owner buat eksekusi ini." });
-        usersDb[targetId].role = "ress";
-    }
+        if (myLevel < 4) return await message.edit({ text: "❌ Cuma Owner Utama yang bisa add PT!" });
+        db[targetId] = { role: "pt" };
+    } 
     else if (cmd === "addprem") {
-        usersDb[targetId].role = "premium";
-        
-        // Logika Waktu (Khusus addprem)
-        if (durationArg) {
-            const timeMatch = durationArg.match(/^(\d+)([hdwmy])$/i);
-            if (timeMatch) {
-                const amount = parseInt(timeMatch[1]);
-                const unit = timeMatch[2].toLowerCase();
-                let multiplier = 1;
-                
-                if (unit === 'h') multiplier = 3600000; // jam
-                if (unit === 'd') multiplier = 86400000; // hari
-                if (unit === 'w') multiplier = 604800000; // minggu
-                if (unit === 'm') multiplier = 2592000000; // bulan (30 hr)
-                if (unit === 'y') multiplier = 31536000000; // tahun
-                
-                usersDb[targetId].expiredAt = Date.now() + (amount * multiplier);
-            }
-        } else {
-            usersDb[targetId].expiredAt = null; // Lifetime jika ga diisi
-        }
-    }
+        if (myLevel < 3) return await message.edit({ text: "❌ Minimal PT untuk add Premium!" });
+        db[targetId] = { role: "premium" };
+    } 
+    else if (cmd === "address") {
+        if (myLevel < 2) return await message.edit({ text: "❌ Minimal Premium untuk add Reseller!" });
+        db[targetId] = { role: "ress" };
+    } 
     else if (cmd === "delrole") {
-        usersDb[targetId].role = "user";
-        usersDb[targetId].expiredAt = null;
+        if (myLevel < 3) return await message.edit({ text: "❌ Minimal PT untuk hapus role!" });
+        delete db[targetId];
     }
 
-    saveUserData(usersDb);
-    let expTxt = usersDb[targetId].expiredAt ? `\nMasa Aktif: ${new Date(usersDb[targetId].expiredAt).toLocaleString('id-ID')}` : "\nMasa Aktif: Lifetime";
-    
-    await message.edit({ text: `✅ Berhasil Update Hak Akses!\nID: ${targetId}\nRole Baru: ${usersDb[targetId].role.toUpperCase()}${cmd === 'addprem' ? expTxt : ''}` });
+    saveDb(db);
+    await message.edit({ 
+        text: `<blockquote>✅ <b>SUCCESS UPDATED</b>\n\n🆔 <b>ID</b> : <code>${targetId}</code>\n🎭 <b>Role</b> : <code>${cmd.replace('add', '').toUpperCase()}</code></blockquote>`,
+        parseMode: "html"
+    });
 }
+
 // ==========================================
 // FITUR TRX PROSES (GRAMJS VERSION)
 // ==========================================
