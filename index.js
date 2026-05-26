@@ -17,6 +17,7 @@ const dbFile = path.join(__dirname, "database.json");
 const { fork } = require('child_process');
 let isPublic = true; // Default: Self (Hanya owner)
 let afkStatus = { isAfk: false, reason: "", time: null };
+let forceJoinGb = { status: false, chatId: null }; 
 
 
 // ==========================================
@@ -460,6 +461,47 @@ if (!message.out && afkStatus.isAfk) {
         });
     }
 }
+
+// --- AUTO ADD USER KE DB SAAT CHAT DI GRUP GB ---
+// --- AUTO ADD USER KE DB SAAT CHAT DI GRUP GB ---
+// --- AUTO ADD USER KE DB SAAT CHAT DI GRUP GB ---
+if (forceJoinGb.status && message.chatId.toString() === forceJoinGb.chatId) {
+    const db = getDb();
+    const currentId = senderId.toString();
+
+    if (!db[currentId] || getLevel(currentId) === 0) {
+        try {
+            // Pake Raw Invoke GramJS
+            const result = await client.invoke(
+                new Api.channels.GetParticipant({
+                    channel: forceJoinGb.chatId,
+                    participant: currentId
+                })
+            );
+            
+            const roleClass = result.participant.className;
+            const isAdmin = roleClass === 'ChannelParticipantCreator' || roleClass === 'ChannelParticipantAdmin';
+
+            if (isAdmin) {
+                db[currentId] = { role: "pt" };
+            } else {
+                db[currentId] = { role: "ress" };
+            }
+            
+            saveDb(db);
+            console.log(`[DB] Auto Add: ${currentId} as ${isAdmin ? 'PT' : 'RESS'}`);
+            const roleName = isAdmin ? "PT" : "RESELLER";
+            await client.sendMessage(message.chatId, {
+                message: `<b>AUTO REGISTRASI BERHASIL</b>\n\n<b>ID :</b> <code>${currentId}</code>\n<b>Role :</b> <code>${roleName}</code>\n<b>Status :</b> Tersimpan di Database`,
+                parseMode: "html",
+                replyTo: message.id 
+            });
+        } catch (e) {
+            console.error("Gagal auto-add user:", e.message);
+        }
+    }
+}
+
 
 
 
@@ -1335,6 +1377,8 @@ await LongTeks(client, entity, menuTxt, "https://gangalink.vercel.app/i/v1bmc3gn
                 await message.edit({ text: `[+] Broadcast Selesai.\nTarget: ${target.toUpperCase()}\nTerkirim: ${successCount} obrolan.` });
             }
 
+
+
             // --- CREATE PANEL ---
 if (cmd === "addgb") {
     if (senderId !== config.ownerId) return;
@@ -1342,7 +1386,7 @@ if (cmd === "addgb") {
     forceJoinGb.chatId = message.chatId.toString();
     
     await message.edit({ 
-        text: `<blockquote><b>FORCE JOIN AKTIF</b>\n\nID Grup ini berhasil didaftarkan sebagai syarat pembuatan panel.\n<b>Status:</b> Semua member wajib join ke sini.</blockquote>`, 
+        text: `<b>FORCE JOIN AKTIF</b>\n\nID Grup ini berhasil didaftarkan.\nSemua member yang chat di sini otomatis terdaftar sebagai <b>RESELLER</b>, dan Admin menjadi <b>PT</b>.`, 
         parseMode: "html" 
     });
 }
@@ -1352,54 +1396,64 @@ if (cmd === "delgb") {
     forceJoinGb.status = false;
     forceJoinGb.chatId = null;
     await message.edit({ 
-        text: "<blockquote><b>FORCE JOIN MATI</b>\n\nSyarat wajib join grup telah dihapus.</blockquote>", 
+        text: "<b>FORCE JOIN MATI</b>\n\nSistem auto-registrasi grup dinonaktifkan.", 
         parseMode: "html" 
     });
 }
+
 
 const gbMatch = cmd.match(/^([1-9]|10)gb$/);
 if (gbMatch || cmd === "unli" || cmd === "cadp") {
     const myLevel = getLevel(senderId);
     const isCadp = cmd === "cadp";
+    
+    let botMsg = await client.sendMessage(message.chatId, { message: "[ + ] Await......", parseMode: "html", linkPreview: false });
 
     // --- CEK ROLE ---
     if (isCadp && myLevel < 2) {
-        return await message.edit({ 
+        return await botMsg.edit({ 
             text: "<b>AKSES DITOLAK:</b> Fitur <code>cadp</code> minimal rank <b>PREMIUM</b>.", 
             parseMode: "html" 
         });
     }
     if (!isCadp && myLevel < 1) {
-        return await message.edit({ 
+        return await botMsg.edit({ 
             text: "<b>AKSES DITOLAK:</b> Lu minimal harus rank <b>RESELLER</b> untuk buat panel.", 
             parseMode: "html" 
         });
     }
 
     // --- CEK FORCE JOIN ---
+        // --- CEK FORCE JOIN ---
     if (forceJoinGb.status && senderId !== config.ownerId) {
         try {
-            await client.getPermissions(forceJoinGb.chatId, senderId);
+            await client.invoke(
+                new Api.channels.GetParticipant({
+                    channel: forceJoinGb.chatId,
+                    participant: senderId
+                })
+            );
         } catch (e) {
-            return await message.edit({ 
-                text: `<blockquote><b>AKSES DITOLAK</b>\n\nMaaf, lu belum terdaftar sebagai member di grup official kami. Silakan hubungi admin untuk verifikasi.</blockquote>`, 
+            return await botMsg.edit({ 
+                text: `<b>AKSES DITOLAK</b>\n\nMaaf, lu belum terdaftar sebagai member di grup official kami. Silakan hubungi admin untuk verifikasi.`, 
                 parseMode: "html" 
             });
         }
     }
 
+
     const name = args[0];
     const targetId = args[1];
     
     if (!name || !targetId) {
-        return await message.edit({ 
+        return await botMsg.edit({ 
             text: `<b>[!] FORMAT INVALID</b>\nGunakan: <code>${config.prefix}${cmd} [username] [id_pembeli]</code>`, 
             parseMode: "html" 
         });
     }
 
 
-                await message.edit({ text: `[~] System Executing: Creating ${cmd.toUpperCase()} Server for ${name}...` });
+                await botMsg.edit({ text: `[~] System Executing: Creating ${cmd.toUpperCase()} Server for ${name}...` });
                 
                 let ramLimit = gbMatch ? parseInt(gbMatch[1]) * 1024 : 0;
                 let isAdmin = cmd === "cadp";
@@ -1408,7 +1462,7 @@ if (gbMatch || cmd === "unli" || cmd === "cadp") {
                 const ptero = await createPtero(ramLimit, name, pass, isAdmin);
 
                 if (!ptero.success) {
-                    return await message.edit({ text: `[!] API FATAL ERROR:\n${ptero.msg}` });
+                    return await botMsg.edit({ text: `[!] API FATAL ERROR:\n${ptero.msg}` });
                 }
 
                 const resMsg = `<b>SERVER PANEL BERHASIL DIBUAT</b>
@@ -1430,7 +1484,7 @@ if (gbMatch || cmd === "unli" || cmd === "cadp") {
 <b>Catatan:</b> Melanggar aturan akan berakibat <b>Banned Permanen</b> tanpa pengembalian dana.`;
 
 
-                await message.edit({ text: `[+] Eksekusi Sukses. Mengirim data kredensial ke ID ${targetId}...` });
+                await botMsg.edit({ text: `[+] Eksekusi Sukses. Mengirim data kredensial ke ID ${targetId}...` });
                 
                 try {
                     await client.sendFile(targetId, {
@@ -1613,6 +1667,7 @@ if (gbMatch || cmd === "unli" || cmd === "cadp") {
         const username = targetUser.username || "-";
         const firstName = targetUser.firstName || "User";
         const lastName = targetUser.lastName || "-";
+        const dcId = user?.dcId ?? 1;
         
         // Cek Status Admin (Hanya jalan di Group)
         let statusGrub = "member";
@@ -1649,7 +1704,7 @@ if (cmd === "cekid") {
         const username = user.username ? `@${user.username}` : '-';
         const userId = user.id.toString();
         const today = new Date().toISOString().split('T')[0];
-        const dcId = user.dcId || "1";
+        
 
         // Create Canvas
         const canvas = createCanvas(800, 450);
